@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<title>Batalha Naval no Plano Cartesiano</title>
+
+<style>
+body{
+    font-family: Arial, sans-serif;
+    background:#eef6ff;
+    padding:20px;
+    color:#003366;
+}
+h1{text-align:center;}
+
+.game-area{
+    display:grid;
+    grid-template-columns:1fr 260px 1fr;
+    gap:20px;
+}
+
+.board{
+    display:grid;
+    grid-template-columns:40px repeat(10,50px);
+    grid-template-rows:repeat(10,50px) 40px;
+    border:3px solid #003366;
+    background:white;
+}
+
+.cell{
+    border:1px solid #ccc;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    font-size:24px;
+    cursor:pointer;
+    user-select:none;
+}
+
+.axis{
+    font-weight:bold;
+    text-align:center;
+    line-height:40px;
+}
+
+.water{background:#9fd4ff;}
+.hit{color:red;font-weight:bold;}
+.destroyed{background:#ffcccc;}
+
+.controls{
+    border:2px solid #003366;
+    background:white;
+    padding:10px;
+    text-align:center;
+}
+
+.controls input{
+    padding:6px;
+    font-size:16px;
+    width:120px;
+    text-align:center;
+}
+
+.controls button{
+    margin-top:10px;
+    padding:6px 14px;
+    font-size:16px;
+}
+
+.message{
+    margin-top:20px;
+    text-align:center;
+    font-weight:bold;
+    min-height:40px;
+    font-size:18px;
+}
+</style>
+</head>
+
+<body>
+
+<h1>Batalha Naval no Plano Cartesiano</h1>
+
+<div class="game-area">
+
+<div>
+<h3 style="text-align:center;">Seu tabuleiro</h3>
+<div id="playerBoard" class="board"></div>
+</div>
+
+<div class="controls">
+<p><strong>Ponto do tiro</strong></p>
+<input id="coordInput" placeholder="Ex: 3 7">
+<button id="fireBtn">Atirar</button>
+<label>
+<input type="checkbox" id="markMode"> Marcar água
+</label>
+</div>
+
+<div>
+<h3 style="text-align:center;">Tabuleiro do computador</h3>
+<div id="computerBoard" class="board"></div>
+</div>
+
+</div>
+
+<div id="message" class="message"></div>
+
+<script>
+/* ================= CONFIGURAÇÕES ================= */
+const SIZE=10;
+let playerTurn=true;
+let gameOver=false;
+
+/* ================= ÁUDIO ================= */
+const audioCtx=new (window.AudioContext||window.webkitAudioContext)();
+let audioStarted=false;
+
+function tone(freq,dur){
+    const o=audioCtx.createOscillator();
+    const g=audioCtx.createGain();
+    o.connect(g); g.connect(audioCtx.destination);
+    o.frequency.value=freq;
+    g.gain.setValueAtTime(0.05,audioCtx.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.001,audioCtx.currentTime+dur);
+    o.start(); o.stop(audioCtx.currentTime+dur);
+}
+
+function startAudio(){
+    if(!audioStarted){
+        audioCtx.resume();
+        audioStarted=true;
+        setInterval(()=>tone(200,0.3),2500); // som ambiente
+    }
+}
+
+/* ================= TABULEIRO ================= */
+function createBoard(id){
+    const b=document.getElementById(id);
+    b.innerHTML="";
+    for(let y=SIZE;y>=1;y--){
+        const ly=document.createElement("div");
+        ly.className="axis"; ly.textContent=y;
+        b.appendChild(ly);
+        for(let x=1;x<=SIZE;x++){
+            const c=document.createElement("div");
+            c.className="cell";
+            c.dataset.x=x; c.dataset.y=y;
+            b.appendChild(c);
+        }
+    }
+    b.appendChild(document.createElement("div"));
+    for(let x=1;x<=SIZE;x++){
+        const lx=document.createElement("div");
+        lx.className="axis"; lx.textContent=x;
+        b.appendChild(lx);
+    }
+}
+createBoard("playerBoard");
+createBoard("computerBoard");
+
+/* ================= NAVIOS ================= */
+const fleet=[4,3,3,2,2,2,1,1,1,1];
+
+function matrix(){
+    return Array.from({length:SIZE+2},()=>Array(SIZE+2).fill(0));
+}
+
+function placeFleet(){
+    const grid=matrix();
+    const ships=[];
+    fleet.forEach(size=>{
+        while(true){
+            const dir=Math.random()<0.5?"H":"V";
+            const x=Math.floor(Math.random()*10)+1;
+            const y=Math.floor(Math.random()*10)+1;
+            let ok=true, parts=[];
+            for(let i=0;i<size;i++){
+                const nx=x+(dir==="H"?i:0);
+                const ny=y+(dir==="V"?i:0);
+                if(nx<1||nx>10||ny<1||ny>10) ok=false;
+                for(let dx=-1;dx<=1;dx++)
+                    for(let dy=-1;dy<=1;dy++)
+                        if(grid[nx+dx]?.[ny+dy]===1) ok=false;
+                parts.push({x:nx,y:ny,hit:false});
+            }
+            if(!ok) continue;
+            parts.forEach(p=>grid[p.x][p.y]=1);
+            ships.push(parts);
+            break;
+        }
+    });
+    return ships;
+}
+
+const playerShips=placeFleet();
+const computerShips=placeFleet();
+
+/* ================= MENSAGEM ================= */
+function msg(t){document.getElementById("message").textContent=t;}
+
+/* ================= MARCAR ÁGUA ================= */
+document.querySelectorAll("#computerBoard .cell").forEach(cell=>{
+    cell.onclick=()=>{
+        if(!document.getElementById("markMode").checked||gameOver) return;
+        cell.classList.toggle("water");
+    };
+});
+
+/* ================= CHECAR VITÓRIA ================= */
+function checkWin(ships){
+    return ships.every(ship=>ship.every(p=>p.hit));
+}
+
+/* ================= TIRO DO ALUNO ================= */
+function playerShot(){
+    if(!playerTurn||gameOver) return;
+    startAudio();
+    tone(600,0.1); // tiro
+
+    const [x,y]=document.getElementById("coordInput").value.split(" ").map(Number);
+    if(!x||!y||x<1||x>10||y<1||y>10){
+        msg("Digite dois números entre 1 e 10.");
+        return;
+    }
+
+    const cell=[...document.querySelectorAll("#computerBoard .cell")]
+        .find(c=>c.dataset.x==x&&c.dataset.y==y);
+
+    let hit=false;
+    computerShips.forEach(ship=>{
+        ship.forEach(p=>{
+            if(p.x==x&&p.y==y&&!p.hit){
+                p.hit=true; hit=true;
+                cell.textContent="X"; cell.classList.add("hit");
+                tone(120,0.3); // explosão
+                if(ship.every(s=>s.hit)){
+                    ship.forEach(s=>{
+                        const c=[...document.querySelectorAll("#computerBoard .cell")]
+                            .find(e=>e.dataset.x==s.x&&e.dataset.y==s.y);
+                        c.textContent="🚢"; c.classList.add("destroyed");
+                    });
+                }
+            }
+        });
+    });
+
+    if(checkWin(computerShips)){
+        msg("🎉 Parabéns! Você venceu o jogo!");
+        gameOver=true; return;
+    }
+
+    if(hit){
+        msg("Acertou! Jogue novamente.");
+    } else {
+        cell.classList.add("water");
+        msg("Água! Agora é a vez do computador.");
+        playerTurn=false;
+        setTimeout(iaTurn,800);
+    }
+}
+
+/* ================= IA ================= */
+let iaShots=[], iaTargets=[];
+
+function iaTurn(){
+    if(gameOver) return;
+    tone(600,0.1); // tiro
+    let shot=iaTargets.shift();
+    if(!shot){
+        do{
+            shot={x:Math.floor(Math.random()*10)+1,y:Math.floor(Math.random()*10)+1};
+        }while(iaShots.some(s=>s.x==shot.x&&s.y==shot.y));
+    }
+    iaShots.push(shot);
+
+    const cell=[...document.querySelectorAll("#playerBoard .cell")]
+        .find(c=>c.dataset.x==shot.x&&c.dataset.y==shot.y);
+
+    let hit=false;
+    playerShips.forEach(ship=>{
+        ship.forEach(p=>{
+            if(p.x==shot.x&&p.y==shot.y&&!p.hit){
+                p.hit=true; hit=true;
+                cell.textContent="X"; cell.classList.add("hit");
+                tone(120,0.3);
+                [[1,0],[-1,0],[0,1],[0,-1]].forEach(d=>{
+                    const nx=shot.x+d[0], ny=shot.y+d[1];
+                    if(nx>=1&&nx<=10&&ny>=1&&ny<=10 &&
+                       !iaShots.some(s=>s.x==nx&&s.y==ny)){
+                        iaTargets.push({x:nx,y:ny});
+                    }
+                });
+                if(ship.every(s=>s.hit)){
+                    ship.forEach(s=>{
+                        const c=[...document.querySelectorAll("#playerBoard .cell")]
+                            .find(e=>e.dataset.x==s.x&&e.dataset.y==s.y);
+                        c.textContent="🚢"; c.classList.add("destroyed");
+                    });
+                    iaTargets=[];
+                }
+            }
+        });
+    });
+
+    if(checkWin(playerShips)){
+        msg("💻 O computador venceu o jogo!");
+        gameOver=true; return;
+    }
+
+    if(hit){
+        msg("O computador acertou e joga novamente.");
+        setTimeout(iaTurn,800);
+    } else {
+        cell.classList.add("water");
+        msg("O computador errou. Sua vez!");
+        playerTurn=true;
+    }
+}
+
+/* ================= EVENTOS ================= */
+document.getElementById("fireBtn").onclick=playerShot;
+document.getElementById("coordInput").addEventListener("keydown",e=>{
+    if(e.key==="Enter") playerShot();
+});
+</script>
+
+</body>
+</html>
